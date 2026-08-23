@@ -59,7 +59,25 @@ export const tryReactivateChildPanel = async (cp, settings) => {
     wallet = await Wallet.create({ user: cp._id, balance: 0, transactions: [] });
   }
 
-  if (!(fee > 0 && wallet.balance >= fee)) {
+  // Nothing owed (e.g. free tier) — reactivate immediately, no deduction.
+  if (fee <= 0) {
+    const effectiveIntervalDaysFree =
+      cp.childPanelBillingIntervalDays ??
+      Number(settings?.childPanelBillingIntervalDays ?? 30);
+    const nowFree = new Date();
+
+    cp.childPanelLastBilledAt          = nowFree;
+    cp.childPanelNextBilledAt          = new Date(nowFree.getTime() + effectiveIntervalDaysFree * 24 * 60 * 60 * 1000);
+    cp.childPanelOrdersThisCycle       = 0;
+    cp.childPanelSubscriptionSuspended = false;
+    cp.childPanelIsActive              = true;
+    cp.childPanelSuspendReason         = null;
+    await cp.save();
+
+    return { reactivated: true, newBalance: wallet.balance };
+  }
+
+  if (!(wallet.balance >= fee)) {
     return { reactivated: false, newBalance: wallet.balance };
   }
 
