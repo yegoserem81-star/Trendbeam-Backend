@@ -97,7 +97,23 @@ const runBillingCycle = async () => {
 
       // ── Step 1: Auto-deduct when due ─────────────────────────────────
       if (isDue && effectiveAutoDeduct && !cp.childPanelSubscriptionSuspended) {
-        if (fee > 0 && currentBalance >= fee) {
+        // Nothing owed this cycle (e.g. a free tier, or per-order fee
+        // with 0 orders) — roll the cycle forward and keep the panel
+        // active. There's nothing to deduct and nothing to be "unpaid".
+        if (fee <= 0) {
+          cp.childPanelLastBilledAt          = now;
+          cp.childPanelNextBilledAt          = new Date(now.getTime() + effectiveIntervalDays * 24 * 60 * 60 * 1000);
+          cp.childPanelOrdersThisCycle       = 0;
+          cp.childPanelSubscriptionSuspended = false;
+          cp.childPanelIsActive              = true;
+          cp.childPanelSuspendReason         = null;
+
+          await cp.save();
+          console.log(`✅ [BillingCron] No fee due for CP ${cp._id} (${cp.email}) — cycle reset, no charge`);
+          continue;
+        }
+
+        if (currentBalance >= fee) {
           await deductFeeFromWallet(
             cp._id,
             fee,
@@ -135,6 +151,17 @@ const runBillingCycle = async () => {
 
       // ── Step 2: Suspend if grace expired (non-auto-deduct panels) ────
       if (isDue && graceExpired && !effectiveAutoDeduct && !cp.childPanelSubscriptionSuspended) {
+        // Same "nothing owed" carve-out as Step 1 — a $0 tier / manual
+        // pay panel has nothing to be suspended for.
+        if (fee <= 0) {
+          cp.childPanelLastBilledAt    = now;
+          cp.childPanelNextBilledAt    = new Date(now.getTime() + effectiveIntervalDays * 24 * 60 * 60 * 1000);
+          cp.childPanelOrdersThisCycle = 0;
+          await cp.save();
+          console.log(`✅ [BillingCron] No fee due for CP ${cp._id} (${cp.email}) — cycle reset, no charge (manual pay mode)`);
+          continue;
+        }
+
         cp.childPanelSubscriptionSuspended = true;
         cp.childPanelIsActive              = false;
         cp.childPanelSuspendReason         = "Subscription fee unpaid — panel suspended. Please pay your subscription fee to reactivate.";
