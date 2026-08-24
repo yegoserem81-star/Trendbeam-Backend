@@ -53,42 +53,24 @@ export const decrypt = (stored) => {
   }
 };
 
-export const encryptCredentials = (raw = {}) => ({
-  // Paystack / Flutterwave / Kora
-  secretKey: encrypt(raw.secretKey),
-  publicKey: encrypt(raw.publicKey),
-  encryptionKey: encrypt(raw.encryptionKey),
-  webhookSecret: encrypt(raw.webhookSecret),
+// Generic — encrypts whatever keys are present in `raw`, instead of a
+// hardcoded field list. This means any provider's credentialFields (current
+// or future — e.g. mpesa B2C's initiatorName/securityCredential, cryptomus's
+// payoutApiKey) get encrypted correctly without needing a code change here
+// every time a new field or provider type is added.
+export const encryptCredentials = (raw = {}) => {
+  const out = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === undefined || value === null || value === "") continue;
+    out[key] = encrypt(String(value));
+  }
+  return out;
+};
 
-  // M-Pesa Daraja
-  consumerKey: encrypt(raw.consumerKey),
-  consumerSecret: encrypt(raw.consumerSecret),
-  shortcode: encrypt(raw.shortcode),
-  passkey: encrypt(raw.passkey),
-
-  // Binance Pay
-  apiKey: encrypt(raw.apiKey),
-
-  // Cryptomus
-  merchantId: encrypt(raw.merchantId),
-});
-
-export const decryptCredentials = (stored = {}) => ({
-  // Paystack / Flutterwave / Kora
-  secretKey: decrypt(stored.secretKey),
-  publicKey: decrypt(stored.publicKey),
-  encryptionKey: decrypt(stored.encryptionKey),
-  webhookSecret: decrypt(stored.webhookSecret),
-
-  // M-Pesa Daraja
-  consumerKey: decrypt(stored.consumerKey),
-  consumerSecret: decrypt(stored.consumerSecret),
-  shortcode: decrypt(stored.shortcode),
-  passkey: decrypt(stored.passkey),
-
-  // Binance Pay
-  apiKey: decrypt(stored.apiKey),
-
-  // Cryptomus
-  merchantId: decrypt(stored.merchantId),
-});
+export const decryptCredentials = (stored = {}) => {
+  const out = {};
+  for (const [key, value] of Object.entries(stored || {})) {
+    out[key] = decrypt(value);
+  }
+  return out;
+};
