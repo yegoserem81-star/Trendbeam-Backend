@@ -264,7 +264,12 @@ export const updateCPService = async (req, res) => {
     if (refillAllowed !== undefined) service.refillAllowed = Boolean(refillAllowed);
     if (service.refillAllowed) {
       if (refillPolicy !== undefined)    service.refillPolicy    = refillPolicy;
-      if (customRefillDays !== undefined) service.customRefillDays = Number(customRefillDays);
+      if (customRefillDays !== undefined) {
+  service.customRefillDays =
+    customRefillDays === null || customRefillDays === ""
+      ? null
+      : Number(customRefillDays);
+      }
     } else {
       service.refillPolicy    = "none";
       service.customRefillDays = null;
