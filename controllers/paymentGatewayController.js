@@ -9,6 +9,12 @@ export {
   adminCreateProvider,
   adminUpdateProvider,
   adminDeleteProvider,
+  adminGetProviderTypes,
+  adminSetProviderTypeVisibility,
+  getCpProviderTypes,
+  cpCreateProvider,
+  cpUpdateProvider,
+  cpDeleteProvider,
 } from "./paymentProviderController.js";
 
 export {
