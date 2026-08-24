@@ -1,7 +1,6 @@
 // utils/gatewayHelpers.js
 import Wallet from "../models/Wallet.js";
 
-
 export const calcBalance = (transactions = []) =>
   Math.round(
     transactions
@@ -57,14 +56,12 @@ export const safeProvider = (p) => ({
   providerType: p.providerType,
   isActive:     p.isActive,
   owner:        p.owner,
+  visibleToCp:  p.visibleToCp,
   createdAt:    p.createdAt,
-  // credentials intentionally omitted
-  hasCredentials: !!(p.credentials?.secretKey || p.credentials?.apiKey || p.credentials?.consumerKey),
+  // Generic check — works regardless of which fields this provider type uses
+  hasCredentials: Object.values(p.credentials || {}).some((v) => !!v),
 });
 
-// Wallet balance already reflects instantly-deducted withdrawals (they're
-// pushed as "Completed" the moment they're requested), so the available
-// balance IS the wallet balance — no separate pending-lock subtraction needed.
 export const getAvailableBalance = async (userId) => {
   const wallet = await Wallet.findOne({ user: userId });
   if (!wallet) return { wallet: null, available: 0 };
