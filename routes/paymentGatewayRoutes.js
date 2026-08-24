@@ -16,6 +16,8 @@ import {
   connectPlatformGateway, disconnectPlatformGateway, getUserWithdrawGateways, getWithdrawQuote, initializeWithdrawal, handlePayoutWebhook,
   adminGetPendingWithdrawals, adminApproveWithdrawal, adminRejectWithdrawal,
   cpGetPendingWithdrawals, cpApproveWithdrawal, cpRejectWithdrawal,
+  adminGetProviderTypes, adminSetProviderTypeVisibility,
+  getCpProviderTypes, cpCreateProvider, cpUpdateProvider, cpDeleteProvider,
 } from "../controllers/paymentGatewayController.js";
 
 const router = express.Router();
@@ -23,11 +25,16 @@ const router = express.Router();
 // ─── PUBLIC (webhook) ─────────────────────────────────────────────────
 router.post("/webhooks/:provider/:token", handleWebhook);
 
-
-
 router.get("/cp/available-providers",           protect, childPanelOnly, getCpAvailableProviders);
 router.post("/cp/gateways/connect-platform",    protect, childPanelOnly, connectPlatformGateway);
 router.post("/cp/gateways/disconnect-platform", protect, childPanelOnly, disconnectPlatformGateway);
+
+// ─── CP OWNER: PROVIDER TYPE CATALOG + OWN PROVIDERS ──────────────────
+router.get("/cp/provider-types",   protect, childPanelOnly, getCpProviderTypes);
+router.post("/cp/providers",       protect, childPanelOnly, cpCreateProvider);
+router.put("/cp/providers/:id",    protect, childPanelOnly, cpUpdateProvider);
+router.delete("/cp/providers/:id", protect, childPanelOnly, cpDeleteProvider);
+
 // ─── USER ─────────────────────────────────────────────────────────────
 router.get("/gateways/providers",  protect, getProviders);
 router.get("/gateways/quote",      protect, getQuote);
@@ -44,6 +51,10 @@ router.get("/cp/deposits/pending",      protect, childPanelOnly, cpGetPendingDep
 router.post("/cp/deposits/:id/approve", protect, childPanelOnly, cpApproveDeposit);
 router.post("/cp/deposits/:id/reject",  protect, childPanelOnly, cpRejectDeposit);
 router.post("/cp/gateways/upload-qr", protect, childPanelOnly, uploadSeoImage.single("image"), uploadCpGatewayImage);
+
+// ─── ADMIN: PROVIDER TYPE CATALOG ──────────────────────────────────────
+router.get("/admin/provider-types",                             protect, adminOnly, adminGetProviderTypes);
+router.patch("/admin/provider-types/:providerType/visibility",  protect, adminOnly, adminSetProviderTypeVisibility);
 
 // ─── ADMIN: PROVIDERS ─────────────────────────────────────────────────
 router.get("/admin/payment-providers",        protect, adminOnly, adminGetProviders);
@@ -64,7 +75,7 @@ router.get("/admin/deposits/pending",         protect, adminOnly, adminGetPendin
 router.post("/admin/deposits/:id/approve",    protect, adminOnly, adminApproveDeposit);
 router.post("/admin/deposits/:id/reject",     protect, adminOnly, adminRejectDeposit);
 
-//Withdrawals 
+// Withdrawals
 router.get("/withdraw-gateways",       protect, getUserWithdrawGateways);
 router.get("/withdraw-gateways/quote", protect, getWithdrawQuote);
 router.post("/withdraw-gateways/pay",  protect, initializeWithdrawal);
