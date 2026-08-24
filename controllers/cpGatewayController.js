@@ -5,9 +5,23 @@ import PaymentProvider from "../models/PaymentProvider.js";
 import { safeGateway } from "../utils/gatewayHelpers.js";
 import { resolveLiveGateway, resolveLiveGateways } from "../utils/resolveLiveGateway.js";
 
+// A CP can attach either an admin's shared provider (owner:null,
+// visibleToCp:true) or their OWN configured provider (owner:CP, has
+// credentials). Used by both create and update below.
+const isValidCpProviderProfile = async (userId, providerProfileId) => {
+  const provider = await PaymentProvider.findById(providerProfileId);
+  if (!provider || !provider.isActive) return false;
+
+  if (provider.owner === null && provider.visibleToCp) return true;
+
+  if (provider.owner && provider.owner.toString() === userId.toString()) {
+    return Object.values(provider.credentials || {}).some((v) => !!v);
+  }
+
+  return false;
+};
+
 // ─── CP OWNER: GET GATEWAYS ──────────────────────────────────────────
-// Returns platform gateways where visibleToCp=true (read-only, can connect)
-// plus the CP owner's own gateways.
 export const getCpGateways = async (req, res) => {
   try {
     const [platformGateways, ownGateways] = await Promise.all([
@@ -17,9 +31,6 @@ export const getCpGateways = async (req, res) => {
         .populate("providerProfile", "providerType name"),
     ]);
 
-    // Platform-connected gateways in ownGateways carry stale/empty
-    // money-routing fields until resolved live from their platform
-    // original — this is what the CP owner's own dashboard shows.
     await resolveLiveGateways(ownGateways);
 
     res.json({
@@ -32,13 +43,6 @@ export const getCpGateways = async (req, res) => {
 };
 
 // ─── CP OWNER: CONNECT PLATFORM GATEWAY ─────────────────────────────
-// Only stores what the CP actually owns: identity/display/fee fields.
-// Money-routing/instruction fields (paymentMode, providerProfile,
-// binanceId, binanceName, qrImageUrl, manualType, manualConfig,
-// paymentInstructions) are deliberately left unset here — they're
-// resolved live from the platform gateway via resolveLiveGateway()
-// everywhere this doc is read or used, so they can never go stale when
-// admin later edits the platform gateway.
 export const connectPlatformGateway = async (req, res) => {
   try {
     const { platformGatewayId } = req.body;
@@ -98,11 +102,7 @@ export const connectPlatformGateway = async (req, res) => {
   }
 };
 
-
 // ─── CP OWNER: DISCONNECT PLATFORM GATEWAY ──────────────────────────
-// Removes the CP owner's local copy of a connected platform gateway.
-// Since a "connected" gateway is just a PaymentGateway doc owned by the
-// CP with platformGatewayRef set, disconnecting = deleting that doc.
 export const disconnectPlatformGateway = async (req, res) => {
   try {
     const { platformGatewayId } = req.body;
@@ -144,13 +144,8 @@ export const createCpGateway = async (req, res) => {
     if (!name) return res.status(400).json({ message: "name is required" });
 
     if (providerProfile) {
-      const provider = await PaymentProvider.findOne({
-        _id:         providerProfile,
-        owner:       null,
-        visibleToCp: true,
-        isActive:    true,
-      });
-      if (!provider) {
+      const valid = await isValidCpProviderProfile(req.user._id, providerProfile);
+      if (!valid) {
         return res.status(400).json({ message: "Selected provider is not available" });
       }
     }
@@ -194,22 +189,20 @@ export const createCpGateway = async (req, res) => {
 };
 
 // ─── CP OWNER: UPDATE OWN GATEWAY ────────────────────────────────────
-// NOTE: this is scoped to { owner: req.user._id }, which matches BOTH the
-// CP's own gateways AND their platform-connected ones (a connected
-// gateway is still owned by the CP, just with platformGatewayRef set).
-// If a CP calls this on a connected gateway, any money-routing fields
-// they set here (paymentMode, manualType, manualConfig, binanceId,
-// binanceName, qrImageUrl, paymentInstructions) will be silently
-// overwritten on the next read anyway, since resolveLiveGateway() always
-// pulls those live from the platform original for connected gateways —
-// so it's harmless, just a no-op for that subset of fields on connected
-// gateways. Blocking those fields outright for connected gateways (403,
-// or filtering `allowed` down) is a reasonable follow-up if you want the
-// API to say so explicitly instead of silently ignoring it.
 export const updateCpGateway = async (req, res) => {
   try {
     const gw = await PaymentGateway.findOne({ _id: req.params.id, owner: req.user._id });
     if (!gw) return res.status(404).json({ message: "Gateway not found" });
+
+    if (req.body.providerProfile !== undefined) {
+      if (req.body.providerProfile) {
+        const valid = await isValidCpProviderProfile(req.user._id, req.body.providerProfile);
+        if (!valid) {
+          return res.status(400).json({ message: "Selected provider is not available" });
+        }
+      }
+      gw.providerProfile = req.body.providerProfile || null;
+    }
 
     const allowed = [
       "name", "description", "paymentMode",
@@ -267,10 +260,6 @@ export const rotateCpWebhookToken = async (req, res) => {
 };
 
 // ─── CP OWNER: UPLOAD BINANCE QR IMAGE (own gateway only) ────────────
-// Uses uploadSeoImage storage, which is already scoped to
-// marinepanel/seo/{req.user._id} — so each CP owner's QR code lands in
-// their own private Cloudinary folder, never mixed with other owners'
-// or the platform's shared gallery.
 export const uploadCpGatewayImage = async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ message: "No image uploaded" });
