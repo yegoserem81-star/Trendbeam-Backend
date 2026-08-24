@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 
 const paymentProviderSchema = new mongoose.Schema(
   {
+    // null = admin's own instance. Set = a CP owner's own configured instance.
     owner: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -19,23 +20,21 @@ const paymentProviderSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     isActive: { type: Boolean, default: true },
 
-    // Admin toggles this — if true, CP owners can see and use this provider
+    // Legacy per-instance flag: when this is an admin (owner:null) instance,
+    // this controls whether CP owners can route payments through ADMIN'S
+    // credentials directly (the "shared platform provider" pathway).
+    // This is separate from ProviderTypeSetting.visibleToCp, which controls
+    // whether CP owners can configure their OWN credentials for the type.
     visibleToCp: { type: Boolean, default: false },
 
-    credentials: {
-      secretKey:      { type: String, default: "" },
-      publicKey:      { type: String, default: "" },
-      encryptionKey:  { type: String, default: "" },
-      webhookSecret:  { type: String, default: "" },
-      consumerKey:    { type: String, default: "" },
-      consumerSecret: { type: String, default: "" },
-      shortcode:      { type: String, default: "" },
-      passkey:        { type: String, default: "" },
-      apiKey:         { type: String, default: "" },
-      merchantId:     { type: String, default: "" },
-    },
+    // Flexible map — provider-specific fields come from
+    // utils/gateways/*.js `meta.credentialFields`, so new provider types or
+    // new fields on existing ones never need a schema migration here.
+    credentials: { type: mongoose.Schema.Types.Mixed, default: {} },
   },
   { timestamps: true }
 );
+
+paymentProviderSchema.index({ owner: 1, providerType: 1 });
 
 export default mongoose.model("PaymentProvider", paymentProviderSchema);
