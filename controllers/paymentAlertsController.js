@@ -1,17 +1,27 @@
 // controllers/paymentAlertsController.js
-// Lightweight pending-count endpoints for sidebar badges (deposits + withdrawals combined)
+// Lightweight pending-count endpoints for sidebar badges.
+//
+// A badge means "a human must act". Only transactions that wait for manual
+// approval count: manual/binance deposits and manual/binance withdrawals.
+// Provider-driven (automatic) transactions are settled by the provider/webhook,
+// so they never raise a badge.
 
 import Transaction from "../models/Transaction.js";
 
-// ─── MAIN ADMIN: count of pending requests admin is responsible for ───
-// Includes direct platform users AND platform-connected CP gateway
-// transactions (approverScope "admin" either way) — not CP-owned-gateway
-// transactions, which are the CP owner's to review.
+const MANUAL_PROVIDERS = ["manual", "binance"];
+
+const needsApproval = {
+  status:   "Pending",
+  provider: { $in: MANUAL_PROVIDERS },
+  type:     { $in: ["Deposit", "Withdrawal"] },
+};
+
+// ─── MAIN ADMIN: manual requests the platform admin must review ───
+// (direct platform users + platform-connected CP gateways; never CP-owned gateways)
 export const adminPaymentsUnreadCount = async (req, res) => {
   try {
     const count = await Transaction.countDocuments({
-      status:        "Pending",
-      type:          { $in: ["Deposit", "Withdrawal"] },
+      ...needsApproval,
       approverScope: "admin",
     });
     res.json({ count });
@@ -21,12 +31,11 @@ export const adminPaymentsUnreadCount = async (req, res) => {
   }
 };
 
-// ─── CP OWNER: count of pending requests for their own end users, on their own gateways ───
+// ─── CP OWNER: manual requests on their own gateways, from their own users only ───
 export const cpPaymentsUnreadCount = async (req, res) => {
   try {
     const count = await Transaction.countDocuments({
-      status:          "Pending",
-      type:            { $in: ["Deposit", "Withdrawal"] },
+      ...needsApproval,
       childPanelOwner: req.user._id,
       approverScope:   "cp",
     });
