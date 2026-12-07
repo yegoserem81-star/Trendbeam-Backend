@@ -51,7 +51,7 @@ export const getChildPanelActivationFee = async (req, res) => {
       offerActive: offerActive || false,
       offerLabel: offerActive ? settings.childPanelOfferLabel : null,
       offerExpiresAt: offerActive ? settings.childPanelOfferExpiresAt : null,
-      platformDomain: settings?.platformDomain || "marinepanel.online",
+      platformDomain: settings?.platformDomain || "trendbeam.site",
     });
   } catch (error) {
     res.status(500).json({ message: "Failed to fetch activation fee" });
