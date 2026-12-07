@@ -320,13 +320,7 @@ seo: {
     },
   ],
 },
-    // Schema.org org social links
-  schemaOrg: {
-    whatsapp:   { type: String, default: "" },
-    telegram:   { type: String, default: "" },
-    instagram:  { type: String, default: "" },
-  },
-},
+    
 
     // Discounted monthly fee during the offer (0 = free during offer)
     childPanelOfferMonthlyFee: {
