@@ -42,10 +42,10 @@ export const getPublicBranding = async (req, res) => {
     // Main platform
     const settings = await Settings.findOne();
     return res.json({
-      brandName:              "MarinePanel",
+      brandName:              "Trendbeam",
       logo:                   null,
       themeColor:             "#f97316",
-      domain:                 "marinepanel.online",
+      domain:                 "trendbeam.site",
       supportWhatsapp:        settings?.supportWhatsapp        || "",
       supportTelegram:        settings?.supportTelegram        || "",
       supportWhatsappChannel: settings?.supportWhatsappChannel || "",
@@ -84,7 +84,7 @@ export const getDashboardBranding = async (req, res) => {
     const settings = await Settings.findOne();
 
     return res.json({
-      brandName:              "MarinePanel",
+      brandName:              "Trendbeam",
       logo:                   null,
       themeColor:             "#f97316",
       domain:                 "marinepanel.online",
