@@ -17,7 +17,7 @@ export const getCommission = async (req, res) => {
         totalRevenue: 0,
         resellerActivationFee: 25,
         resellerWithdrawMin: 10,
-        platformDomain: "marinepanel.online",
+        platformDomain: "trendbeam.site",
         supportWhatsapp: "",
         supportTelegram: "",
         supportWhatsappChannel: "",
