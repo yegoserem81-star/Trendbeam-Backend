@@ -279,16 +279,48 @@ logoGallery: {
 // MAIN PANEL SEO (Hardcoded brand = "MarinePanel" — but SEO is editable)
 // ================================================================
 seo: {
-  title:       { type: String, default: "Marine Panel – #1 Cheap & Fast SMM Panel" },
-  description: { type: String, default: "Buy Instagram followers, TikTok views and YouTube subscribers at the best prices. Trusted SMM reseller panel with instant delivery." },
+  title:       { type: String, default: "Trendbeam – #1 Cheap & Fast SMM Panel" },
+  description: { type: String, default: "Buy Instagram followers, TikTok views and YouTube subscribers at the best prices. Trusted SMM panel with instant delivery." },
   keywords:    { type: String, default: "cheap smm panel, best smm panel, smm reseller panel, instagram followers panel" },
+
+  // Social preview overrides (fall back to title/description if empty)
+  ogTitle:       { type: String, default: "" },
+  ogDescription: { type: String, default: "" },
+
   ogImage:     { type: String, default: "" }, // Cloudinary URL
-  ogImagePublicId: { type: String, default: "" }, // Cloudinary public_id (was missing — old images were never deleted)
+  ogImagePublicId: { type: String, default: "" }, // Cloudinary public_id
   twitterCard: { type: String, default: "summary_large_image", enum: ["summary", "summary_large_image"] },
-  canonical:   { type: String, default: "https://marinepanel.online/" },
+  twitterSite: { type: String, default: "" }, // e.g. @trendbeam
+  canonical:   { type: String, default: "https://trendbeam.site/" },
   favicon:     { type: String, default: "" }, // Cloudinary URL
-  faviconPublicId: { type: String, default: "" }, // Cloudinary public_id (was missing — old images were never deleted)
-  // Schema.org org social links
+  faviconPublicId: { type: String, default: "" }, // Cloudinary public_id
+
+  // Search engine visibility + language
+  robots:      { type: String, default: "index", enum: ["index", "noindex"] },
+  locale:      { type: String, default: "en_US" },
+
+  // Schema.org Organization social links
+  schemaOrg: {
+    whatsapp:     { type: String, default: "" },
+    telegram:     { type: String, default: "" },
+    instagram:    { type: String, default: "" },
+    facebook:     { type: String, default: "" },
+    twitter:      { type: String, default: "" },
+    youtube:      { type: String, default: "" },
+    tiktok:       { type: String, default: "" },
+    supportEmail: { type: String, default: "" },
+  },
+
+  // FAQ rich results (max 10, enforced in seoController)
+  faqs: [
+    {
+      question: { type: String, default: "" },
+      answer:   { type: String, default: "" },
+      _id: false,
+    },
+  ],
+},
+    // Schema.org org social links
   schemaOrg: {
     whatsapp:   { type: String, default: "" },
     telegram:   { type: String, default: "" },
