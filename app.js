@@ -174,10 +174,8 @@ export const isAllowedOrigin = (origin) => {
   if (!origin) return true;
   const clean = normalizeDomain(origin);
   return (
-    clean === "marinepanel.online" ||
-    clean === "marinecash.online" ||
-    clean.endsWith(".marinepanel.online") ||
-    clean.endsWith(".marinecash.online") ||
+    clean === "trendbeam.site" ||
+    clean.endsWith(".trendbeam.site") ||
     /\.vercel\.app$/.test(clean) ||
     allowedChildDomains.has(clean) ||
     allowedResellerDomains.has(clean)
