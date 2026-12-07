@@ -2,7 +2,7 @@
 
 import User from "../models/User.js";
 
-const BASE_DOMAIN = "marinepanel.online";
+const BASE_DOMAIN = "trendbeam.site";
 
 export const detectChildPanelDomain = async (req, res, next) => {
   try {
