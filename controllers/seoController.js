@@ -6,45 +6,287 @@ import { cloudinary } from "../config/cloudinary.js";
 import logAdminAction from "../utils/logAdminAction.js";
 
 // ====================================================================
+// CONSTANTS — main panel brand (hardcoded, never changes)
+// ====================================================================
+const BRAND_NAME       = "Trendbeam";
+const MAIN_DOMAIN      = "trendbeam.site";
+const MAIN_URL         = `https://${MAIN_DOMAIN}/`;
+const MAIN_THEME_COLOR = "#f97316";
+
+const DEFAULT_TITLE    = `${BRAND_NAME} – #1 Cheap & Fast SMM Panel`;
+const DEFAULT_DESC     = "Buy Instagram followers, TikTok views and YouTube subscribers at the best prices. Trusted SMM panel with instant delivery.";
+const DEFAULT_KEYWORDS = "cheap smm panel, best smm panel, smm reseller panel, instagram followers panel";
+
+const ROBOTS_INDEX   = "index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1";
+const ROBOTS_NOINDEX = "noindex,nofollow";
+
+const IMAGE_TYPES = ["ogImage", "favicon"];                       // whitelist for ?type=
+const SOCIAL_KEYS = ["whatsapp", "telegram", "instagram", "facebook", "twitter", "youtube", "tiktok"];
+const NOINDEX_PATHS = ["/login", "/register", "/dashboard", "/admin", "/forgot-password", "/reset-password"];
+
+// ====================================================================
+// HELPERS
+// ====================================================================
+const esc = (v = "") =>
+  String(v)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+const clamp = (v, max) => String(v ?? "").trim().slice(0, max);
+
+const isHttpUrl = (v) => {
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+};
+
+const originOf = (url) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return `https://${MAIN_DOMAIN}`;
+  }
+};
+
+// Per-page canonical: home = configured canonical, other pages = origin + path
+const buildPageUrl = (homeUrl, path = "/") => {
+  const p = String(path || "/").split("?")[0].split("#")[0];
+  if (!p || p === "/") return homeUrl;
+  return originOf(homeUrl) + (p.startsWith("/") ? p : `/${p}`);
+};
+
+const jsonLdTag = (obj) =>
+  `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, "\\u003c")}</script>`;
+
+const normalizeSocial = (key, raw) => {
+  const v = String(raw || "").trim();
+  if (!v) return "";
+  if (/^https?:\/\//i.test(v)) return v;
+  const h = v.replace(/^@/, "");
+  switch (key) {
+    case "whatsapp": {
+      const digits = h.replace(/\D/g, "");
+      return digits ? `https://wa.me/${digits}` : "";
+    }
+    case "telegram":  return `https://t.me/${h}`;
+    case "instagram": return `https://instagram.com/${h}`;
+    case "facebook":  return `https://facebook.com/${h}`;
+    case "twitter":   return `https://x.com/${h}`;
+    case "youtube":   return `https://youtube.com/@${h}`;
+    case "tiktok":    return `https://tiktok.com/@${h}`;
+    default:          return "";
+  }
+};
+
+// ====================================================================
+// JSON-LD (Schema.org)
+// ====================================================================
+const buildBasicJsonLd = ({ name, url, description }) => ({
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id":   `${originOf(url)}/#website`,
+      name,
+      url,
+      description,
+    },
+  ],
+});
+
+const buildMainJsonLd = (seo = {}, settings = {}) => {
+  const base   = originOf(seo.canonical || MAIN_URL);
+  const orgId  = `${base}/#organization`;
+  const social = seo.schemaOrg || {};
+
+  const sameAs = SOCIAL_KEYS
+    .map((k) => normalizeSocial(k, social[k]))
+    .filter(Boolean);
+
+  const graph = [
+    {
+      "@type": "Organization",
+      "@id":   orgId,
+      name:    BRAND_NAME,
+      url:     `${base}/`,
+      logo:    settings.mainLogo || undefined,
+      sameAs:  sameAs.length ? sameAs : undefined,
+      contactPoint: social.supportEmail
+        ? [{ "@type": "ContactPoint", contactType: "customer support", email: social.supportEmail }]
+        : undefined,
+    },
+    {
+      "@type": "WebSite",
+      "@id":   `${base}/#website`,
+      url:     `${base}/`,
+      name:    BRAND_NAME,
+      description: seo.description || DEFAULT_DESC,
+      inLanguage:  (seo.locale || "en_US").replace("_", "-"),
+      publisher:   { "@id": orgId },
+    },
+  ];
+
+  const faqs = Array.isArray(seo.faqs) ? seo.faqs.filter((f) => f?.question && f?.answer) : [];
+  if (faqs.length) {
+    graph.push({
+      "@type": "FAQPage",
+      mainEntity: faqs.map((f) => ({
+        "@type": "Question",
+        name: f.question,
+        acceptedAnswer: { "@type": "Answer", text: f.answer },
+      })),
+    });
+  }
+
+  return { "@context": "https://schema.org", "@graph": graph };
+};
+
+// ====================================================================
+// SEO AUDIT — scores the main panel SEO (shown in admin dashboard)
+// ====================================================================
+const auditMainSeo = (seo = {}, settings = {}) => {
+  const checks = [];
+  const add = (key, label, pass, weight, tip) =>
+    checks.push({ key, label, pass: !!pass, weight, tip: pass ? "" : tip });
+
+  const titleLen = (seo.title || "").length;
+  const descLen  = (seo.description || "").length;
+  const kwCount  = (seo.keywords || "").split(",").map((k) => k.trim()).filter(Boolean).length;
+  const socials  = SOCIAL_KEYS.filter((k) => normalizeSocial(k, seo.schemaOrg?.[k])).length;
+  const faqCount = Array.isArray(seo.faqs) ? seo.faqs.length : 0;
+
+  add("title",       "Title length 30–60 chars",       titleLen >= 30 && titleLen <= 60,  15, "Keep the title between 30 and 60 characters so Google doesn't cut it.");
+  add("description", "Description length 70–160 chars", descLen >= 70 && descLen <= 160, 15, "Keep the description between 70 and 160 characters.");
+  add("keywords",    "At least 5 keywords",             kwCount >= 5,                      5, "Add at least 5 comma-separated keywords.");
+  add("ogImage",     "Social share image (og:image)",   !!seo.ogImage,                    15, "Upload a 1200×630 share image for WhatsApp/Facebook/Telegram previews.");
+  add("favicon",     "Favicon uploaded",                !!seo.favicon,                    10, "Upload a favicon.");
+  add("logo",        "Main logo uploaded",              !!settings.mainLogo,              10, "Upload the main logo (used in Organization schema).");
+  add("canonical",   `Canonical uses https://${MAIN_DOMAIN}`, (seo.canonical || "").startsWith(`https://${MAIN_DOMAIN}`), 10, `Set the canonical URL to https://${MAIN_DOMAIN}/`);
+  add("socials",     "At least 2 social links",         socials >= 2,                      5, "Add social links to strengthen the Organization schema.");
+  add("faqs",        "At least 3 FAQs",                 faqCount >= 3,                     10, "Add FAQs to become eligible for FAQ rich results.");
+  add("indexable",   "Site is indexable",               (seo.robots || "index") !== "noindex", 5, "Robots is set to noindex — search engines will skip your site.");
+
+  const total  = checks.reduce((s, c) => s + c.weight, 0);
+  const earned = checks.reduce((s, c) => s + (c.pass ? c.weight : 0), 0);
+  return { score: Math.round((earned / total) * 100), checks };
+};
+
+// ====================================================================
 // SHARED HELPER — resolves brand/SEO data based on req.childPanel /
 // req.brand (set by detectChildPanelDomain / detectResellerDomain)
 // Used by getCrawlerHtml (OG previews) and renderSeoHtml (bot SEO)
 // ====================================================================
 const resolveBrandSeo = async (req) => {
   if (req.childPanel) {
-    const cp  = req.childPanel;
-    const seo = cp.childPanelSeo || {};
+    const cp   = req.childPanel;
+    const seo  = cp.childPanelSeo || {};
+    const name = cp.childPanelBrandName || "Panel";
+    const url  = seo.canonical || `https://${cp.childPanelDomain || req.headers.host}`;
+    const title = seo.title || name;
+    const description = seo.description || "Fast & affordable SMM panel services.";
     return {
-      brandName:   cp.childPanelBrandName || "Panel",
-      title:       seo.title       || cp.childPanelBrandName || "Panel",
-      description: seo.description || "Fast & affordable SMM panel services.",
-      image:       seo.ogImage     || cp.childPanelLogo || "",
-      url:         seo.canonical   || `https://${cp.childPanelDomain || req.headers.host}`,
+      panelType:     "childPanel",
+      brandName:     name,
+      title,
+      description,
+      keywords:      seo.keywords || "",
+      image:         seo.ogImage || cp.childPanelLogo || "",
+      favicon:       seo.favicon || cp.childPanelLogo || "",
+      url,
+      themeColor:    cp.childPanelThemeColor || "#1e40af",
+      twitterCard:   seo.twitterCard || "summary_large_image",
+      twitterSite:   "",
+      ogTitle:       title,
+      ogDescription: description,
+      locale:        "en_US",
+      siteNoindex:   false,
+      jsonLd:        buildBasicJsonLd({ name, url, description }),
     };
   }
 
   if (req.brand) {
-    const r   = req.brand;
-    const seo = r.resellerSeo || {};
+    const r    = req.brand;
+    const seo  = r.resellerSeo || {};
+    const name = r.brandName || "Reseller Panel";
+    const url  = seo.canonical || `https://${r.domain || req.headers.host}`;
+    const title = seo.title || name;
+    const description = seo.description || "Fast & affordable SMM panel services.";
     return {
-      brandName:   r.brandName || "Reseller Panel",
-      title:       seo.title       || r.brandName || "Reseller Panel",
-      description: seo.description || "Fast & affordable SMM panel services.",
-      image:       seo.ogImage     || r.logo || "",
-      url:         seo.canonical   || `https://${r.domain || req.headers.host}`,
+      panelType:     "reseller",
+      brandName:     name,
+      title,
+      description,
+      keywords:      seo.keywords || "",
+      image:         seo.ogImage || r.logo || "",
+      favicon:       seo.favicon || r.logo || "",
+      url,
+      themeColor:    r.themeColor || "#16a34a",
+      twitterCard:   seo.twitterCard || "summary_large_image",
+      twitterSite:   "",
+      ogTitle:       title,
+      ogDescription: description,
+      locale:        "en_US",
+      siteNoindex:   false,
+      jsonLd:        buildBasicJsonLd({ name, url, description }),
     };
   }
 
-  const settings = await Settings.findOne().lean();
-  const seo      = settings?.seo || {};
+  // ── Main panel (Trendbeam — brand hardcoded) ──────────────────
+  const settings    = await Settings.findOne().lean();
+  const seo         = settings?.seo || {};
+  const title       = seo.title       || DEFAULT_TITLE;
+  const description = seo.description || DEFAULT_DESC;
+  const url         = seo.canonical   || MAIN_URL;
+
   return {
-    brandName:   "MarinePanel",
-    title:       seo.title       || "Marine Panel – #1 Cheap & Fast SMM Panel",
-    description: seo.description || "Buy Instagram followers, TikTok views and YouTube subscribers at the best prices.",
-    image:       seo.ogImage     || settings?.mainLogo || "",
-    url:         seo.canonical   || "https://marinepanel.online/",
+    panelType:     "main",
+    brandName:     BRAND_NAME,
+    title,
+    description,
+    keywords:      seo.keywords || DEFAULT_KEYWORDS,
+    image:         seo.ogImage  || settings?.mainLogo || "",
+    favicon:       seo.favicon  || "",
+    url,
+    themeColor:    MAIN_THEME_COLOR,
+    twitterCard:   seo.twitterCard || "summary_large_image",
+    twitterSite:   seo.twitterSite || "",
+    ogTitle:       seo.ogTitle       || title,
+    ogDescription: seo.ogDescription || description,
+    locale:        seo.locale || "en_US",
+    siteNoindex:   seo.robots === "noindex",
+    jsonLd:        buildMainJsonLd(seo, settings || {}),
   };
 };
+
+// Shared <head> meta builder (OG + Twitter + robots + canonical + favicon)
+const buildMetaTags = (b, { pageUrl, noindex }) => `
+  <meta name="description" content="${esc(b.description)}" />
+  ${b.keywords ? `<meta name="keywords" content="${esc(b.keywords)}" />` : ""}
+  <meta name="robots" content="${noindex ? ROBOTS_NOINDEX : ROBOTS_INDEX}" />
+  <meta name="theme-color" content="${esc(b.themeColor)}" />
+  ${b.favicon ? `<link rel="icon" href="${esc(b.favicon)}" />` : ""}
+  ${noindex ? "" : `<link rel="canonical" href="${esc(pageUrl)}" />`}
+
+  <meta property="og:type"        content="website" />
+  <meta property="og:site_name"   content="${esc(b.brandName)}" />
+  <meta property="og:locale"      content="${esc(b.locale)}" />
+  <meta property="og:title"       content="${esc(b.ogTitle)}" />
+  <meta property="og:description" content="${esc(b.ogDescription)}" />
+  <meta property="og:url"         content="${esc(pageUrl)}" />
+  ${b.image ? `<meta property="og:image"     content="${esc(b.image)}" />
+  <meta property="og:image:alt" content="${esc(b.brandName)}" />` : ""}
+
+  <meta name="twitter:card"        content="${esc(b.image ? b.twitterCard : "summary")}" />
+  ${b.twitterSite ? `<meta name="twitter:site" content="${esc(b.twitterSite)}" />` : ""}
+  <meta name="twitter:title"       content="${esc(b.ogTitle)}" />
+  <meta name="twitter:description" content="${esc(b.ogDescription)}" />
+  ${b.image ? `<meta name="twitter:image" content="${esc(b.image)}" />` : ""}`;
 
 // ====================================================================
 // PUBLIC — fetch SEO data based on domain (used by frontend useSEO hook)
@@ -54,7 +296,7 @@ export const getPublicSeo = async (req, res) => {
   try {
     // ── Child Panel domain ──────────────────────────────────────
     if (req.childPanel) {
-      const cp = req.childPanel;
+      const cp  = req.childPanel;
       const seo = cp.childPanelSeo || {};
       return res.json({
         panelType:   "childPanel",
@@ -94,24 +336,33 @@ export const getPublicSeo = async (req, res) => {
       });
     }
 
-    // ── Main Panel (MarinePanel — brand hardcoded) ───────────────
+    // ── Main Panel (Trendbeam — brand hardcoded) ─────────────────
     const settings = await Settings.findOne().lean();
     const seo      = settings?.seo || {};
+    const title    = seo.title       || DEFAULT_TITLE;
+    const desc     = seo.description || DEFAULT_DESC;
 
     return res.json({
       panelType:  "main",
-      brandName:  "MarinePanel",                          // ← HARDCODED — never changes
+      brandName:  BRAND_NAME,                              // ← HARDCODED — never changes
       logo:       settings?.mainLogo || "",
       favicon:    seo.favicon || "",
-      themeColor: "#f97316",
+      themeColor: MAIN_THEME_COLOR,
       seo: {
-        title:       seo.title       || "Marine Panel – #1 Cheap & Fast SMM Panel",
-        description: seo.description || "Buy Instagram followers, TikTok views and YouTube subscribers at the best prices.",
-        keywords:    seo.keywords    || "cheap smm panel, best smm panel",
-        ogImage:     seo.ogImage     || "",
-        twitterCard: seo.twitterCard || "summary_large_image",
-        canonical:   seo.canonical   || "https://marinepanel.online/",
-        schemaOrg:   seo.schemaOrg   || {},
+        title,
+        description:   desc,
+        keywords:      seo.keywords      || DEFAULT_KEYWORDS,
+        ogTitle:       seo.ogTitle       || title,
+        ogDescription: seo.ogDescription || desc,
+        ogImage:       seo.ogImage       || settings?.mainLogo || "",
+        twitterCard:   seo.twitterCard   || "summary_large_image",
+        twitterSite:   seo.twitterSite   || "",
+        canonical:     seo.canonical     || MAIN_URL,
+        robots:        seo.robots === "noindex" ? ROBOTS_NOINDEX : ROBOTS_INDEX,
+        locale:        seo.locale        || "en_US",
+        schemaOrg:     seo.schemaOrg     || {},
+        faqs:          Array.isArray(seo.faqs) ? seo.faqs : [],
+        jsonLd:        buildMainJsonLd(seo, settings || {}),
       },
     });
   } catch (err) {
@@ -121,16 +372,19 @@ export const getPublicSeo = async (req, res) => {
 };
 
 // ====================================================================
-// ADMIN — get main panel SEO
+// ADMIN — get main panel SEO (+ live SEO audit score)
 // ====================================================================
 export const getAdminSeo = async (req, res) => {
   try {
     const settings = await Settings.findOne().lean();
+    const seo      = settings?.seo || {};
     res.json({
-      seo:         settings?.seo         || {},
+      seo,
       logoGallery: settings?.logoGallery || [],
       mainLogo:    settings?.mainLogo    || "",
-      favicon:     settings?.seo?.favicon || "",
+      favicon:     seo.favicon           || "",
+      audit:       auditMainSeo(seo, settings || {}),
+      jsonLd:      buildMainJsonLd(seo, settings || {}),   // preview
     });
   } catch (err) {
     res.status(500).json({ message: "Failed to fetch admin SEO" });
@@ -142,17 +396,62 @@ export const getAdminSeo = async (req, res) => {
 // ====================================================================
 export const updateAdminSeo = async (req, res) => {
   try {
-    const { title, description, keywords, twitterCard, canonical, schemaOrg } = req.body;
+    const {
+      title, description, keywords, twitterCard, canonical, schemaOrg,
+      ogTitle, ogDescription, twitterSite, robots, locale, faqs,
+    } = req.body;
+
+    // ── Validation ──────────────────────────────────────────────
+    if (canonical !== undefined && canonical !== "" && !isHttpUrl(canonical)) {
+      return res.status(400).json({ message: "Canonical must be a valid URL (https://...)" });
+    }
+    if (twitterCard !== undefined && !["summary", "summary_large_image"].includes(twitterCard)) {
+      return res.status(400).json({ message: "Invalid twitterCard value" });
+    }
+    if (robots !== undefined && !["index", "noindex"].includes(robots)) {
+      return res.status(400).json({ message: "robots must be 'index' or 'noindex'" });
+    }
+    if (faqs !== undefined && !Array.isArray(faqs)) {
+      return res.status(400).json({ message: "faqs must be an array" });
+    }
 
     const settings = await Settings.findOne() || await Settings.create({});
     if (!settings.seo) settings.seo = {};
 
-    if (title       !== undefined) settings.seo.title       = title;
-    if (description !== undefined) settings.seo.description = description;
-    if (keywords    !== undefined) settings.seo.keywords    = keywords;
-    if (twitterCard !== undefined) settings.seo.twitterCard = twitterCard;
-    if (canonical   !== undefined) settings.seo.canonical   = canonical;
-    if (schemaOrg   !== undefined) settings.seo.schemaOrg   = { ...settings.seo.schemaOrg, ...schemaOrg };
+    // ── Core fields ─────────────────────────────────────────────
+    if (title         !== undefined) settings.seo.title         = clamp(title, 120);
+    if (description   !== undefined) settings.seo.description   = clamp(description, 320);
+    if (keywords      !== undefined) settings.seo.keywords      = clamp(keywords, 500);
+    if (twitterCard   !== undefined) settings.seo.twitterCard   = twitterCard;
+    if (canonical     !== undefined) settings.seo.canonical     = clamp(canonical, 300) || MAIN_URL;
+
+    // ── Advanced fields ─────────────────────────────────────────
+    if (ogTitle       !== undefined) settings.seo.ogTitle       = clamp(ogTitle, 120);
+    if (ogDescription !== undefined) settings.seo.ogDescription = clamp(ogDescription, 320);
+    if (twitterSite   !== undefined) settings.seo.twitterSite   = clamp(twitterSite, 50);
+    if (robots        !== undefined) settings.seo.robots        = robots;
+    if (locale        !== undefined) settings.seo.locale        = clamp(locale, 10) || "en_US";
+
+    // ── Schema.org socials (whitelisted keys only) ──────────────
+    if (schemaOrg && typeof schemaOrg === "object") {
+      const current = settings.seo.schemaOrg?.toObject?.() || settings.seo.schemaOrg || {};
+      const next    = { ...current };
+      [...SOCIAL_KEYS, "supportEmail"].forEach((k) => {
+        if (schemaOrg[k] !== undefined) next[k] = clamp(schemaOrg[k], 200);
+      });
+      settings.seo.schemaOrg = next;
+    }
+
+    // ── FAQs (max 10) for FAQPage rich results ──────────────────
+    if (faqs !== undefined) {
+      settings.seo.faqs = faqs
+        .filter((f) => f && f.question && f.answer)
+        .slice(0, 10)
+        .map((f) => ({
+          question: clamp(f.question, 200),
+          answer:   clamp(f.answer, 1000),
+        }));
+    }
 
     settings.markModified("seo");
     await settings.save();
@@ -165,7 +464,12 @@ export const updateAdminSeo = async (req, res) => {
       ipAddress:  req.ip,
     });
 
-    res.json({ message: "SEO updated", seo: settings.seo });
+    const fresh = settings.toObject();
+    res.json({
+      message: "SEO updated",
+      seo:     fresh.seo,
+      audit:   auditMainSeo(fresh.seo, fresh),
+    });
   } catch (err) {
     console.error("updateAdminSeo error:", err);
     res.status(500).json({ message: "Failed to update SEO" });
@@ -179,6 +483,9 @@ export const uploadAdminSeoImage = async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ message: "No image uploaded" });
     const { type } = req.query; // "ogImage" | "favicon"
+    if (!IMAGE_TYPES.includes(type)) {
+      return res.status(400).json({ message: "Invalid image type" });
+    }
 
     const settings = await Settings.findOne() || await Settings.create({});
     if (!settings.seo) settings.seo = {};
@@ -361,6 +668,10 @@ export const uploadResellerSeoImage = async (req, res) => {
     if (!req.file) return res.status(400).json({ message: "No file uploaded" });
 
     const { type } = req.query; // "ogImage" | "favicon"
+    if (!IMAGE_TYPES.includes(type)) {
+      return res.status(400).json({ message: "Invalid image type" });
+    }
+
     const user = await User.findById(req.user._id);
 
     if (!user.resellerSeo) user.resellerSeo = {};
@@ -439,6 +750,10 @@ export const uploadCpOwnerSeoImage = async (req, res) => {
     if (!req.file) return res.status(400).json({ message: "No file uploaded" });
 
     const { type } = req.query;
+    if (!IMAGE_TYPES.includes(type)) {
+      return res.status(400).json({ message: "Invalid image type" });
+    }
+
     const user = await User.findById(req.user._id);
 
     if (!user.childPanelSeo) user.childPanelSeo = {};
@@ -489,29 +804,21 @@ export const getCpOwnerSeo = async (req, res) => {
 // ====================================================================
 export const getCrawlerHtml = async (req, res) => {
   try {
-    const { title, description, image, url } = await resolveBrandSeo(req);
+    const b       = await resolveBrandSeo(req);
+    const pageUrl = buildPageUrl(b.url, req.query.path);
 
     const html = `<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>${title}</title>
-  <meta name="description" content="${description}" />
-  <meta property="og:type"        content="website" />
-  <meta property="og:title"       content="${title}" />
-  <meta property="og:description" content="${description}" />
-  <meta property="og:url"         content="${url}" />
-  ${image ? `<meta property="og:image" content="${image}" />` : ""}
-  <meta name="twitter:card"        content="summary_large_image" />
-  <meta name="twitter:title"       content="${title}" />
-  <meta name="twitter:description" content="${description}" />
-  ${image ? `<meta name="twitter:image" content="${image}" />` : ""}
-  <meta http-equiv="refresh" content="0;url=${url}" />
+  <title>${esc(b.title)}</title>
+  ${buildMetaTags(b, { pageUrl, noindex: true })}
+  <meta http-equiv="refresh" content="0;url=${esc(pageUrl)}" />
 </head>
 <body>Redirecting...</body>
 </html>`;
 
-    res.setHeader("Content-Type", "text/html");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(html);
   } catch (err) {
     console.error("getCrawlerHtml error:", err);
@@ -525,31 +832,26 @@ export const getCrawlerHtml = async (req, res) => {
 // Hit by Vercel Routing Middleware, not by real visitors.
 // No redirect — bots need to actually read the content to index it.
 // ====================================================================
-const NOINDEX_PATHS = ["/login", "/register", "/dashboard", "/admin", "/forgot-password", "/reset-password"];
-
 export const renderSeoHtml = async (req, res) => {
   try {
-    const path     = req.query.path || "/";
-    const noindex  = NOINDEX_PATHS.some((p) => path.startsWith(p));
-    const { title, description, image, url, brandName } = await resolveBrandSeo(req);
+    const path = String(req.query.path || "/");
+    const b    = await resolveBrandSeo(req);
+
+    const noindex = b.siteNoindex || NOINDEX_PATHS.some((p) => path.startsWith(p));
+    const pageUrl = buildPageUrl(b.url, path);
 
     const html = `<!DOCTYPE html>
-<html lang="en">
+<html lang="${esc((b.locale || "en_US").replace("_", "-"))}">
 <head>
   <meta charset="UTF-8" />
-  <title>${title}</title>
-  <meta name="description" content="${description}" />
-  ${noindex ? `<meta name="robots" content="noindex,nofollow" />` : ""}
-  <meta property="og:type"        content="website" />
-  <meta property="og:title"       content="${title}" />
-  <meta property="og:description" content="${description}" />
-  <meta property="og:url"         content="${url}" />
-  ${image ? `<meta property="og:image" content="${image}" />` : ""}
-  <link rel="canonical" href="${url}" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${esc(b.title)}</title>
+  ${buildMetaTags(b, { pageUrl, noindex })}
+  ${noindex ? "" : jsonLdTag(b.jsonLd)}
 </head>
 <body>
-  <h1>${title}</h1>
-  <p>${description}</p>
+  <h1>${esc(b.title)}</h1>
+  <p>${esc(b.description)}</p>
   <nav>
     <a href="/">Home</a>
     <a href="/services">Services</a>
@@ -557,7 +859,7 @@ export const renderSeoHtml = async (req, res) => {
     <a href="/login">Sign In</a>
     <a href="/register">Create Account</a>
   </nav>
-  <p>${brandName} offers automated social media marketing services — likes, followers, views, and more — with instant delivery and secure payments.</p>
+  <p>${esc(b.brandName)} offers automated social media marketing services — likes, followers, views, and more — with instant delivery and secure payments.</p>
 </body>
 </html>`;
 
