@@ -79,7 +79,7 @@ const settingsSchema = new mongoose.Schema(
     // Platform domain used for reseller subdomains
     platformDomain: {
       type: String,
-      default: "marinepanel.online",
+      default: "trendbeam.site",
     },
 
     /*
