@@ -109,7 +109,7 @@ export const getActivationFee = async (req, res) => {
     const settings = await Settings.findOne().lean();
     return res.json({
       fee: settings?.resellerActivationFee || 25,
-      platformDomain: settings?.platformDomain || "marinepanel.online",
+      platformDomain: settings?.platformDomain || "trendbeam.site,
       isChildPanel: false,
     });
   } catch (error) {
